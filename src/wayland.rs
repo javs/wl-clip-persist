@@ -1689,7 +1689,28 @@ fn set_clipboard<DataControl: DataControlV1>(
     data: HashMap<Rc<Box<CStr>>, ZeroizeSlice<Box<[u8]>>>,
 ) {
     let source = data_control_manager.create_data_source(connection);
+
+    // Prioritize utf8 mime types for our offering since other ones fail in some apps
+    // This seems to match the behavior of what gnome does
+    let mut utf8_first = Vec::with_capacity(ordered_mime_types.len());
+    let mut others = Vec::with_capacity(ordered_mime_types.len());
+
     for mime_type in ordered_mime_types {
+        let bytes = mime_type.to_bytes();
+
+        let contains_utf8 = bytes
+            .windows(5).any(|w| w == b"utf-8")
+            || bytes.windows(4).any(|w| w == b"utf8")
+            || bytes == b"UTF8_STRING";
+
+        if contains_utf8 {
+            utf8_first.push(mime_type);
+        } else {
+            others.push(mime_type);
+        }
+    }
+
+    for mime_type in utf8_first.into_iter().chain(others.into_iter()) {
         // Some mime types might have gotten ignored due to errors.
         // Only offer the mime types for which we have the data.
         if data.contains_key(&mime_type) {
